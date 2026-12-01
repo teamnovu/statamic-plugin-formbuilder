@@ -42,4 +42,12 @@ return [
      | installed and configured (TRANSLATION_DEEPL_AUTH_KEY or Google creds).
      */
     'enable_one_click_translation' => false,
+
+    /*
+     | Toolbar of the rich-text translatable fields (email text, display text,
+     | checkbox and radio option texts), as Statamic Bard button names.
+     | The Control Panel editor drops markup it has no button for when a text
+     | is edited, so add e.g. 'unorderedlist' and 'orderedlist' for texts with lists.
+     */
+    'translatable_bard_buttons' => ['bold', 'italic', 'anchor'],
 ];

@@ -70,6 +70,7 @@ return [
     'show_help' => true,
     'show_hint' => true,
     'enable_one_click_translation' => false,
+    'translatable_bard_buttons' => ['bold', 'italic', 'anchor'],
 ];
 ```
 
@@ -100,6 +101,16 @@ written into each field's config for the frontend.
 
 Set `show_help` or `show_hint` to `false` when the frontend does not support helper
 or hint text. Those fields are then omitted from every input's Control Panel config.
+
+`translatable_bard_buttons` sets the toolbar of the rich-text translatable fields:
+email text, display text, and checkbox and radio option texts. It takes Statamic
+Bard button names. The Bard editor only loads the extensions its buttons need and
+drops other markup once a text is edited in the Control Panel, so a site that keeps
+lists in its email texts needs the list buttons:
+
+```php
+'translatable_bard_buttons' => ['bold', 'italic', 'anchor', 'unorderedlist', 'orderedlist'],
+```
 
 ## Localized submissions and email
 
