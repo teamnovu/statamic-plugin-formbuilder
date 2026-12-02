@@ -144,7 +144,10 @@ class TranslatableBard extends Fieldtype
     private function makeBardFieldtype(?string $siteHandle = null, $value = null): StatamicBard
     {
         $handle = ($this->field()?->handle() ?? 'translatable_bard').'_bard'.($siteHandle ? "_{$siteHandle}" : '');
-        $buttons = ['bold', 'italic', 'anchor'];
+        // Statamic's Bard editor only loads the extensions its buttons need, so
+        // markup without a button (lists, say) is lost once the text is edited
+        // and saved in the Control Panel.
+        $buttons = config('formbuilder.translatable_bard_buttons', ['bold', 'italic', 'anchor']);
         $field = new Field($handle, [
             'type' => 'bard',
             'buttons' => $buttons,
