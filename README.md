@@ -23,7 +23,7 @@ php artisan formbuilder:publish-example-form          # optional showcase form
 | `formbuilder-config` | `config/formbuilder.php` |
 | `formbuilder-views` | `resources/views/vendor/formbuilder` |
 | `formbuilder-translations` | `lang/vendor/formbuilder` |
-| `formbuilder:publish-example-form` | Form + blueprint under configured Statamic paths |
+| `formbuilder:publish-example-form` | Form + blueprint under configured Statamic paths (Statamic 6.44+: form file only) |
 
 After publishing the blueprints, create a global set with handle `form_builder`
 and fill in the default button/status texts.
@@ -36,6 +36,63 @@ Re-run with `--force` to overwrite.
 
 For local development, point the consuming Statamic application's Composer path
 repository at this checkout.
+
+## Statamic 6.44 and Forms 2
+
+The addon supports Statamic 6 both before and after 6.44, the release that
+introduced Forms 2. Stored data and the frontend contract (field types, GraphQL
+field config, upload values) are the same on both.
+
+### Upgrading to Statamic 6.44
+
+- Update the addon together with Statamic:
+  `composer update statamic/cms teamnovu/formbuilder -W` (or a plain
+  `composer update`). `composer update statamic/cms -W` alone keeps the installed
+  addon version, and addon versions before 1.5 break emails and uploads on 6.44.
+- Commit your forms before upgrading. On 6.44, saving a form in any way (builder,
+  logic, connections, configure page, `formbuilder:publish-example-form`) moves
+  its fields from `resources/blueprints/forms/{handle}.yaml` into the form file,
+  moves its emails from `email:` to `connections.email`, and deletes the
+  blueprint. Going back to Statamic 6.43 after that loses those fields and emails.
+- Rebuild the route cache if the site uses `route:cache`.
+
+### What changes in the Control Panel
+
+- **Fields** are edited in Statamic's new form builder. The formbuilder
+  fieldtypes are listed under "Other"; `restrict_form_fieldtypes` hides
+  Statamic's own form fieldtypes there as well.
+- **Emails** are configured under **Connect → Email** instead of on the configure
+  page. The translatable subject and **E-Mail Text** work as before. Recipients
+  use Statamic's field picker: pick a form field or type an address. Statamic's
+  own message field is hidden, use **E-Mail Text** instead. A message entered in
+  that field while running an addon version before 1.5 on 6.44 is dropped when
+  the email is saved again.
+- **Template tags**: As with Statamic's own email settings, only users with the
+  "configure forms" permission may add `{{ … }}` or `{env:…}` tags to
+  **E-Mail Text**. Other editors can change the text around existing tags.
+- **Preview**: Statamic's preview button shows the email for the site of the
+  latest submission, or of a sample submission.
+- **Templates**: `formbuilder::emails/...` stays a valid template, although
+  Statamic 6.44 otherwise only accepts non-namespaced views.
+
+### Uploads (`input_file_upload`)
+
+Uploads are stored and validated as before, and their errors are returned
+together with the other field errors. On 6.44 also:
+
+- Files of submissions with a filled honeypot are not stored.
+- Files of submissions that are rejected afterwards (a `FormSubmitted` listener
+  returns `false` or marks the submission as spam) are deleted again. Statamic
+  keeps spam submissions for review, but without the deleted files.
+- On multi-page forms (Statamic Forms Pro), files are stored when their page is
+  sent. A page sent again without new files keeps its files, and new files
+  replace them. Files from forms that are never finished stay in the asset
+  container.
+
+Since 1.5, on all Statamic versions, a required upload also fails when the field
+is missing from the request, and multi-file uploads only accept uploaded files.
+Live validation (Laravel Precognition) skips uploads, because it doesn't send
+files.
 
 ## Features
 
@@ -147,8 +204,10 @@ rely on local overrides.
 ## Email configuration
 
 Form emails are configured per form in the Statamic Control Panel under
-**Configure Form → Email**. The addon adds translatable **E-Mail Text**
-(`mail_text`) and an in-CP preview alongside Statamic's native fields.
+**Configure Form → Email** (Statamic 6.44+: **Connect → Email**). The addon adds
+translatable **E-Mail Text** (`mail_text`) and an in-CP preview alongside
+Statamic's native fields. On Statamic 6.44+, the YAML examples below live under
+`connections:` → `email:` in the form file.
 
 ### Variable substitution (Antlers)
 

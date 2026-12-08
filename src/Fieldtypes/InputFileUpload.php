@@ -10,7 +10,9 @@ use Illuminate\Validation\ValidationException;
 use Statamic\Contracts\Assets\AssetContainer as AssetContainerContract;
 use Statamic\Facades\AssetContainer as AssetContainerFacade;
 use Statamic\Fields\Fieldtype;
+use Teamnovu\Formbuilder\Rules\OnlyUploadedFiles;
 use Teamnovu\Formbuilder\Support\FieldConfig;
+use Teamnovu\Formbuilder\Support\PendingUploads;
 
 class InputFileUpload extends Fieldtype
 {
@@ -115,9 +117,9 @@ class InputFileUpload extends Fieldtype
 
     public function process(mixed $data): mixed
     {
-        if ($data === null || $data === '') {
-            return $this->defaultValue();
-        }
+        $pendingUploads = app(PendingUploads::class);
+        $handle = $this->field()?->handle();
+        $data = $pendingUploads->files($handle) ?? $data;
 
         $isMultiple = $this->isMultiple();
 
@@ -125,7 +127,25 @@ class InputFileUpload extends Fieldtype
         $files = collect($wrapped)->filter(static fn ($file): bool => $file instanceof UploadedFile);
 
         if ($files->isEmpty()) {
+            // Statamic 6.44+: a page of a multi-page form that is sent again without
+            // new files keeps the files it already uploaded.
+            $previous = $pendingUploads->previous($handle);
+
+            if ($previous !== null) {
+                return $previous;
+            }
+
+            if ($this->preProcessValidatable($data) === null) {
+                return $this->defaultValue();
+            }
+
             return $isMultiple ? $wrapped : Arr::first($wrapped);
+        }
+
+        // From Statamic 6.44 on, the honeypot is checked after fields are processed.
+        // Don't store files of submissions that are going to be rejected as spam.
+        if ($pendingUploads->honeypotFilled()) {
+            return $this->defaultValue();
         }
 
         $container = AssetContainerFacade::find($this->config('container', 'assets'));
@@ -146,6 +166,12 @@ class InputFileUpload extends Fieldtype
             ->map(fn (UploadedFile $file): string => $this->uploadFile($container, $folder, $file))
             ->values()
             ->all();
+
+        if ($handle !== null) {
+            // Lets the formbuilder's SubmitForm (Statamic 6.44+) remove the files again
+            // when the submission is rejected.
+            $pendingUploads->recordStored($handle, $container->handle(), $storedPaths);
+        }
 
         return $isMultiple ? $storedPaths : ($storedPaths[0] ?? null);
     }
@@ -172,8 +198,12 @@ class InputFileUpload extends Fieldtype
         $maxKilobytes = (int) $this->config('max_filesize', 0);
         $maxFiles = (int) $this->config('max_files', 0);
 
+        // Live validation (Precognition) usually doesn't send files, so required uploads
+        // are only enforced on the actual submission.
+        $sometimes = request()->isPrecognitive() ? ['sometimes'] : [];
+
         if ($this->isMultiple()) {
-            $rules = ['sometimes', 'nullable', 'array'];
+            $rules = [...$sometimes, 'nullable', 'array', new OnlyUploadedFiles];
 
             if ($maxFiles > 0) {
                 $rules[] = 'max:'.$maxFiles;
@@ -182,7 +212,7 @@ class InputFileUpload extends Fieldtype
             return $rules;
         }
 
-        $rules = ['sometimes', 'nullable', 'file'];
+        $rules = [...$sometimes, 'nullable', 'file'];
 
         if ($maxKilobytes > 0) {
             $rules[] = 'max:'.$maxKilobytes;

@@ -1,0 +1,36 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  phpunit:
+    runs-on: ubuntu-26.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # 6.43 is the last release before Forms 2; ^6.44 is the latest with Forms 2.
+        statamic: ['6.43.*', '^6.44']
+
+    name: Statamic ${{ matrix.statamic }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up PHP and Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: dom, simplexml, xml, xmlreader, xmlwriter, xsl, fileinfo
+          tools: composer:v2
+          coverage: none
+
+      - name: Install composer dependencies
+        run: composer update --with="statamic/cms:${{ matrix.statamic }}" --with-all-dependencies --prefer-dist --no-interaction --no-progress
+
+      - name: Run tests
+        run: vendor/bin/phpunit

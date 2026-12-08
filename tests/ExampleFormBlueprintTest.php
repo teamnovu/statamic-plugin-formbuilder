@@ -26,6 +26,30 @@ class ExampleFormBlueprintTest extends TestCase
         'display_text',
     ];
 
+    /** @var list<string> */
+    private array $templateFiles = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->templateFiles = [
+            rtrim(config('statamic.system.blueprints_path'), '/').'/forms/template.yaml',
+            \Statamic\Facades\Form::make('template')->path(),
+        ];
+
+        File::delete($this->templateFiles);
+    }
+
+    protected function tearDown(): void
+    {
+        File::delete($this->templateFiles);
+        File::deleteDirectory(storage_path('formbuilder-test-forms'));
+        File::deleteDirectory(storage_path('formbuilder-test-blueprints'));
+
+        parent::tearDown();
+    }
+
     public function test_it_localizes_values_for_every_configured_site(): void
     {
         $blueprint = new ExampleFormBlueprint(['de', 'en', 'it']);
@@ -91,10 +115,10 @@ class ExampleFormBlueprintTest extends TestCase
 
     public function test_publish_command_writes_form_and_blueprint(): void
     {
+        $this->requiresLegacyForms();
+
         $blueprintPath = rtrim(config('statamic.system.blueprints_path'), '/').'/forms/template.yaml';
         $formPath = \Statamic\Facades\Form::make('template')->path();
-
-        File::delete([$blueprintPath, $formPath]);
 
         $this->assertSame(0, Artisan::call('formbuilder:publish-example-form'));
         $this->assertFileExists($blueprintPath);
@@ -105,6 +129,8 @@ class ExampleFormBlueprintTest extends TestCase
 
     public function test_publish_command_refuses_to_overwrite_without_force(): void
     {
+        $this->requiresLegacyForms();
+
         $blueprintPath = rtrim(config('statamic.system.blueprints_path'), '/').'/forms/template.yaml';
         $formPath = \Statamic\Facades\Form::make('template')->path();
 
@@ -123,6 +149,8 @@ class ExampleFormBlueprintTest extends TestCase
 
     public function test_publish_command_respects_configured_forms_path(): void
     {
+        $this->requiresLegacyForms();
+
         $customFormsPath = storage_path('formbuilder-test-forms');
         $customBlueprintsPath = storage_path('formbuilder-test-blueprints');
 
@@ -143,5 +171,56 @@ class ExampleFormBlueprintTest extends TestCase
 
         File::deleteDirectory($customFormsPath);
         File::deleteDirectory($customBlueprintsPath);
+    }
+
+    public function test_publish_command_writes_form_fields_into_the_form_file(): void
+    {
+        $this->requiresForms2();
+
+        $blueprintPath = rtrim(config('statamic.system.blueprints_path'), '/').'/forms/template.yaml';
+        $formPath = \Statamic\Facades\Form::make('template')->path();
+
+        File::ensureDirectoryExists(dirname($blueprintPath));
+        File::put($blueprintPath, "tabs: {}\n");
+
+        $this->assertSame(0, Artisan::call('formbuilder:publish-example-form', ['--force' => true]));
+        $this->assertFileExists($formPath);
+        $this->assertFileDoesNotExist($blueprintPath);
+
+        $contents = \Statamic\Facades\YAML::parse(File::get($formPath));
+        $this->assertSame('Template', $contents['title']);
+        $this->assertContains('input_text', collect($contents['fields']['sections'])->flatMap(fn ($section) => $section['fields'])->pluck('field.type')->all());
+        $types = \Statamic\Facades\Form::find('template')->blueprint()->fields()->all()->map->type()->all();
+        $this->assertSame([], array_values(array_diff(self::PUBLIC_FIELDTYPES, $types)));
+    }
+
+    public function test_publish_command_refuses_to_overwrite_the_form_file_without_force(): void
+    {
+        $this->requiresForms2();
+
+        $formPath = \Statamic\Facades\Form::make('template')->path();
+
+        File::ensureDirectoryExists(dirname($formPath));
+        File::put($formPath, "title: Existing\n");
+
+        $this->assertSame(1, Artisan::call('formbuilder:publish-example-form'));
+        $this->assertSame("title: Existing\n", File::get($formPath));
+
+        $this->assertSame(0, Artisan::call('formbuilder:publish-example-form', ['--force' => true]));
+        $this->assertStringContainsString('type: input_text', File::get($formPath));
+    }
+
+    public function test_publish_command_refuses_to_replace_a_leftover_blueprint_without_force(): void
+    {
+        $this->requiresForms2();
+
+        $blueprintPath = rtrim(config('statamic.system.blueprints_path'), '/').'/forms/template.yaml';
+
+        File::ensureDirectoryExists(dirname($blueprintPath));
+        File::put($blueprintPath, "tabs: {}\n");
+
+        $this->assertSame(1, Artisan::call('formbuilder:publish-example-form'));
+        $this->assertSame("tabs: {}\n", File::get($blueprintPath));
+        $this->assertFileDoesNotExist(\Statamic\Facades\Form::make('template')->path());
     }
 }
