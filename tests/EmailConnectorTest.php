@@ -47,6 +47,17 @@ class EmailConnectorTest extends TestCase
         $this->assertSame(['field:email'], $saved['to']);
     }
 
+    public function test_the_connector_renders_the_formbuilder_component_with_statamics_props(): void
+    {
+        $this->actingAs(User::make()->id('admin')->email('admin@example.test')->makeSuper());
+
+        $component = FormConnector::find('email')->forForm(Form::make('contact'))->render()->toArray();
+
+        $this->assertSame('formbuilder-email-connector', $component['name']);
+        $this->assertSame(cp_route('forms.connect.email.preview', 'contact'), $component['props']['previewUrl']);
+        $this->assertArrayHasKey('blueprint', $component['props']);
+    }
+
     public function test_an_enabled_markdown_toggle_is_saved_as_true(): void
     {
         $connector = FormConnector::find('email')->forForm(Form::make('contact'));

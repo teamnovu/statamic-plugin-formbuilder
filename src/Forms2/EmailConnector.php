@@ -8,6 +8,7 @@ use Statamic\Fields\Blueprint;
 use Statamic\Forms\Connectors\Email;
 use Statamic\Forms\Connectors\Rules\EmailConnectionView;
 use Statamic\Support\Arr;
+use Statamic\Support\VueComponent;
 use Teamnovu\Formbuilder\Forms2\Http\EmailConnectionPreviewController;
 use Teamnovu\Formbuilder\Forms2\Rules\EmailView;
 use Teamnovu\Formbuilder\Forms2\Rules\MailTextTemplateSyntax;
@@ -21,6 +22,13 @@ use Teamnovu\Formbuilder\Support\EmailConfigFields;
 class EmailConnector extends Email
 {
     protected static $handle = 'email';
+
+    // Statamic's component prints the stored list of subject translations in the
+    // summary of a collapsed email. The formbuilder's shows the selected site's subject.
+    public function render(): VueComponent
+    {
+        return VueComponent::render('formbuilder-email-connector', parent::render()->toArray()['props']);
+    }
 
     public function blueprint(): Blueprint
     {
