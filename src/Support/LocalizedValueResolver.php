@@ -28,6 +28,15 @@ class LocalizedValueResolver
             ->map(fn (mixed $value): mixed => is_string($value) ? $this->normalizeAntlersQuotes($value) : $value)
             ->all();
 
+        // The formbuilder's HTML templates are built from Laravel's mail components,
+        // which only render through the markdown pipeline. Rendered as a plain view,
+        // they fail with "No hint path defined for [mail]".
+        if ($this->isFormbuilderTemplate($configuration['html'] ?? null)) {
+            $configuration['markdown'] = true;
+
+            return $configuration;
+        }
+
         if (! config('formbuilder.default_email_markdown', true)) {
             return $configuration;
         }
@@ -43,6 +52,18 @@ class LocalizedValueResolver
         $configuration['markdown'] = true;
 
         return $configuration;
+    }
+
+    // formbuilder::emails/... and published copies under vendor/formbuilder/emails/...
+    private function isFormbuilderTemplate(mixed $view): bool
+    {
+        if (! is_string($view)) {
+            return false;
+        }
+
+        $view = str_replace('.', '/', $view);
+
+        return str_starts_with($view, 'formbuilder::emails/') || str_starts_with($view, 'vendor/formbuilder/emails/');
     }
 
     /**

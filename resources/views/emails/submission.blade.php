@@ -36,8 +36,8 @@
 
 **{{ $field['display'] }}**<br />
 
-{{-- ASSETS --}}
-@if($field['fieldtype'] === 'assets')
+{{-- ASSETS (Statamic 6.44+ converts form assets fields to form_upload; unstored uploads are plain paths) --}}
+@if(in_array($field['fieldtype'], ['assets', 'form_upload'], true) && ($rawValue instanceof \Statamic\Assets\Asset || $rawValue instanceof \Statamic\Contracts\Query\Builder))
 
 @if($rawValue instanceof \Statamic\Assets\Asset)
 - <a href="{{ $rawValue->absoluteUrl() }}" target="_blank">{{ $rawValue->basename() }}</a>

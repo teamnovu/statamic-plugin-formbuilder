@@ -11,6 +11,7 @@ use Statamic\Contracts\Assets\AssetContainer as AssetContainerContract;
 use Statamic\Facades\AssetContainer as AssetContainerFacade;
 use Statamic\Fields\Fieldtype;
 use Teamnovu\Formbuilder\Support\FieldConfig;
+use Teamnovu\Formbuilder\Support\PendingUploads;
 
 class InputFileUpload extends Fieldtype
 {
@@ -110,14 +111,19 @@ class InputFileUpload extends Fieldtype
             return null;
         }
 
+        // process() stores only uploaded files, so only they count for required and max_files.
+        if ($this->isMultiple() && is_array($value)) {
+            return array_values(array_filter($value, static fn ($file): bool => $file instanceof UploadedFile));
+        }
+
         return $value;
     }
 
     public function process(mixed $data): mixed
     {
-        if ($data === null || $data === '') {
-            return $this->defaultValue();
-        }
+        $pendingUploads = app(PendingUploads::class);
+        $handle = $this->field()?->handle();
+        $data = $pendingUploads->files($handle) ?? $data;
 
         $isMultiple = $this->isMultiple();
 
@@ -125,7 +131,17 @@ class InputFileUpload extends Fieldtype
         $files = collect($wrapped)->filter(static fn ($file): bool => $file instanceof UploadedFile);
 
         if ($files->isEmpty()) {
-            return $isMultiple ? $wrapped : Arr::first($wrapped);
+            // Statamic 6.44+: a page of a multi-page form that is sent again without
+            // new files keeps the files it already uploaded. Anything else that isn't
+            // an upload (an empty input, a path typed into the request) is not stored.
+            return $pendingUploads->previous($handle) ?? $this->defaultValue();
+        }
+
+        // From Statamic 6.44 on, the honeypot is checked after fields are processed.
+        // Don't store files of submissions that are going to be rejected as spam; one
+        // kept as spam keeps the files it already had, as above.
+        if ($pendingUploads->honeypotFilled()) {
+            return $pendingUploads->previous($handle) ?? $this->defaultValue();
         }
 
         $container = AssetContainerFacade::find($this->config('container', 'assets'));
@@ -146,6 +162,12 @@ class InputFileUpload extends Fieldtype
             ->map(fn (UploadedFile $file): string => $this->uploadFile($container, $folder, $file))
             ->values()
             ->all();
+
+        if ($handle !== null) {
+            // Lets the formbuilder's SubmitForm (Statamic 6.44+) remove the files again
+            // when the submission is rejected.
+            $pendingUploads->recordStored($handle, $container->handle(), $storedPaths);
+        }
 
         return $isMultiple ? $storedPaths : ($storedPaths[0] ?? null);
     }
@@ -172,8 +194,12 @@ class InputFileUpload extends Fieldtype
         $maxKilobytes = (int) $this->config('max_filesize', 0);
         $maxFiles = (int) $this->config('max_files', 0);
 
+        // Live validation (Precognition) usually doesn't send files, so required uploads
+        // are only enforced on the actual submission.
+        $sometimes = request()->isPrecognitive() ? ['sometimes'] : [];
+
         if ($this->isMultiple()) {
-            $rules = ['sometimes', 'nullable', 'array'];
+            $rules = [...$sometimes, 'nullable', 'array'];
 
             if ($maxFiles > 0) {
                 $rules[] = 'max:'.$maxFiles;
@@ -182,7 +208,7 @@ class InputFileUpload extends Fieldtype
             return $rules;
         }
 
-        $rules = ['sometimes', 'nullable', 'file'];
+        $rules = [...$sometimes, 'nullable', 'file'];
 
         if ($maxKilobytes > 0) {
             $rules[] = 'max:'.$maxKilobytes;
@@ -213,7 +239,7 @@ class InputFileUpload extends Fieldtype
 
         if ($maxKilobytes > 0 && $file->getSize() > $maxKilobytes * 1024) {
             throw ValidationException::withMessages([
-                $this->field()->handle() => __('validation.max.file', ['max' => $maxKilobytes]),
+                $this->field()->handle() => __('validation.max.file', ['attribute' => $this->field()->display(), 'max' => $maxKilobytes]),
         ]);
         }
 
@@ -228,7 +254,7 @@ class InputFileUpload extends Fieldtype
         if (! $extensionAllowed && ! $mimeAllowed) {
             $all = array_merge(array_map(fn ($e) => '.'.$e, $extensions), $mimeTypes);
             throw ValidationException::withMessages([
-                $this->field()->handle() => __('validation.mimetypes', ['values' => implode(', ', $all)]),
+                $this->field()->handle() => __('validation.mimetypes', ['attribute' => $this->field()->display(), 'values' => implode(', ', $all)]),
         ]);
         }
     }

@@ -19,8 +19,9 @@ return [
 
     /*
      | Enable Statamic's markdown email pipeline by default when an HTML template
-     | is configured. Required for formbuilder email views that use mail::message.
-     | Set to false to restore Statamic's default (view-only rendering).
+     | is configured. Formbuilder email views use mail::message and are always
+     | rendered with markdown. Set to false to restore Statamic's default
+     | (view-only rendering) for other templates.
      */
     'default_email_markdown' => true,
 
