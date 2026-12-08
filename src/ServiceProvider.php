@@ -60,6 +60,7 @@ class ServiceProvider extends AddonServiceProvider
     private function registerForms2(): void
     {
         $this->app->bind(\Statamic\Forms\SubmitForm::class, \Teamnovu\Formbuilder\Forms2\SubmitForm::class);
+        $this->app->bind(\Statamic\Forms\Fields\FormFieldtypeRepository::class, \Teamnovu\Formbuilder\Forms2\FormFieldtypeRepository::class);
 
         if (config('formbuilder.extend_email_configuration')) {
             $this->app->bind(\Statamic\Forms\Connectors\Email::class, \Teamnovu\Formbuilder\Forms2\EmailConnector::class);
