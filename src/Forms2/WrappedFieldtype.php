@@ -15,10 +15,14 @@ use Statamic\Forms\Fieldtypes\Fallback;
  *   toPublishArray(), which turns the nested fields of a grid (the options of
  *   radio buttons, checkboxes and selects) into the editor format. Saving such a
  *   field in the builder then fails with "Undefined array key 'field'".
+ *   Reported in https://github.com/statamic/cms/issues/16195
  * - The config fields are cached per wrapped fieldtype. Fallback caches them under
  *   its own handle, so every wrapped fieldtype of a request gets the config fields
  *   of the first one, and values equal to that fieldtype's defaults are dropped
  *   when the builder saves.
+ *   Reported in https://github.com/statamic/cms/issues/16196
+ *
+ * Once Statamic fixes both, FormFieldtypeRepository and this class can be removed.
  */
 class WrappedFieldtype extends Fallback
 {
