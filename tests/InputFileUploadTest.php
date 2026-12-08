@@ -211,6 +211,36 @@ class InputFileUploadTest extends TestCase
         $this->submit(['cv_link' => 'https://example.com/cv'], 'cv_or_link')->assertOk();
     }
 
+    public function test_statamic_upload_fields_referring_to_upload_fields_still_reject_foreign_paths(): void
+    {
+        $this->requiresForms2();
+
+        $this->defineForm('cv_or_document', [
+            'cv' => ['type' => 'input_file_upload', 'display' => 'CV'],
+            'document' => ['type' => 'form_upload', 'display' => 'Document', 'validate' => ['required_without:cv']],
+        ]);
+
+        // A path that wasn't uploaded to the submission could be used to read or delete other files.
+        $this->assertValidationErrors($this->submit(['document' => ['secret/other.pdf']], 'cv_or_document'), ['document']);
+    }
+
+    public function test_rules_referring_to_upload_fields_also_see_files_of_statamic_upload_fields(): void
+    {
+        $this->requiresForms2();
+
+        $this->defineForm('any_document', [
+            'cv' => ['type' => 'input_file_upload', 'display' => 'CV'],
+            'document' => ['type' => 'form_upload', 'display' => 'Document'],
+            'note' => ['type' => 'input_text', 'display' => 'Note', 'validate' => ['required_without_all:cv,document']],
+        ]);
+
+        // Statamic accepts forms with its own upload fields only as multipart requests.
+        $this->withHeader('Content-Type', 'multipart/form-data');
+
+        $this->assertValidationErrors($this->submit([], 'any_document'), ['note']);
+        $this->submit(['document' => [$this->pdf('document.pdf')]], 'any_document')->assertOk();
+    }
+
     public function test_class_based_validation_rules_are_applied(): void
     {
         $this->defineForm('virus_check', [
@@ -365,6 +395,35 @@ class InputFileUploadTest extends TestCase
         $this->submit(['_page' => 'two', 'message' => 'Hallo'], 'steps')->assertOk();
         $this->assertSame('applications/cv-new.pdf', $this->submitted['cv']);
         $this->assertSame('Ada L.', $this->submitted['name']);
+    }
+
+    public function test_rules_of_other_fields_see_the_files_a_resumed_submission_keeps(): void
+    {
+        $this->requiresForms2();
+
+        \Facades\Statamic\Console\Processes\Composer::partialMock()
+            ->shouldReceive('isInstalled')
+            ->andReturnUsing(fn (string $package): bool => $package === 'statamic/forms-pro');
+
+        Form::make('steps')->store(true)->formFields(['pages' => [
+            ['id' => 'one', 'sections' => [['fields' => [
+                ['handle' => 'cv', 'field' => ['type' => 'input_file_upload', 'display' => 'CV', 'max_files' => 2, 'folder' => 'applications']],
+                ['handle' => 'cv_link', 'field' => ['type' => 'input_text', 'display' => 'CV link', 'validate' => ['required_without:cv']]],
+            ]]]],
+            ['id' => 'two', 'sections' => [['fields' => [
+                ['handle' => 'cover_letter', 'field' => ['type' => 'input_text', 'display' => 'Cover letter', 'validate' => ['required_with:cv']]],
+            ]]]],
+        ]])->save();
+
+        $this->submit(['_page' => 'one', 'cv' => [$this->pdf('cv.pdf')]], 'steps')->assertOk();
+
+        // Back to the first page: the file is not sent again, but the submission keeps it.
+        $this->submit(['_page' => 'one', 'cv' => 'null'], 'steps')->assertOk();
+
+        $this->assertValidationErrors($this->submit(['_page' => 'two'], 'steps'), ['cover_letter']);
+
+        $this->submit(['_page' => 'two', 'cover_letter' => 'Hello'], 'steps')->assertOk();
+        $this->assertSame(['applications/cv.pdf'], $this->submitted['cv']);
     }
 
     private function defineForm(string $handle, array $fields): void

@@ -25,7 +25,9 @@ use Statamic\Support\Str;
  */
 class MailTextTemplateSyntax implements DataAwareRule, ValidationRule
 {
-    private const TAG = '/\{\{.*?\}\}|\{env:[^}]*\}/s';
+    // An escaped tag (@{{ name }}) is output as text. The @ is part of the tag, so an
+    // escaped tag in the stored text doesn't allow the active one.
+    private const TAG = '/@?\{\{.*?\}\}|\{env:[^}]*\}/s';
 
     private array $data = [];
 

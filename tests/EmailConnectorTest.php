@@ -143,6 +143,23 @@ class EmailConnectorTest extends TestCase
         $this->assertTrue($validate([['handle' => $site, 'value' => $this->bard('{{ if name == "Bob" }}Hello Bob{{ /if }}')]])->fails());
     }
 
+    public function test_untrusted_users_cannot_activate_escaped_template_tags(): void
+    {
+        $site = Site::default()->handle();
+        $stored = [['handle' => $site, 'value' => '<p>Write @{{ name }} to insert the name.</p>']];
+        tap(Form::make('contact')->connections(['email' => [['id' => 'abc12345', 'to' => 'a@example.test', 'mail_text' => $stored]]]))->save();
+
+        $this->actingAs(User::make()->id('editor')->email('editor@example.test'));
+
+        $connector = FormConnector::find('email')->forForm(Form::find('contact'));
+        $submitted = $connector->blueprint()->field('mail_text')->setValue($stored)->preProcess()->value();
+        $validate = fn (array $mailText) => Validator::make([['id' => 'abc12345', 'to' => ['a@example.test'], 'mail_text' => $mailText]], $connector->rules());
+
+        $this->assertFalse($validate($submitted)->fails());
+        // Without the @, the tag is no longer output as text but evaluated.
+        $this->assertTrue($validate([['handle' => $site, 'value' => $this->bard('Write {{ name }} to insert the name.')]])->fails());
+    }
+
     public function test_only_formbuilder_email_views_may_be_namespaced(): void
     {
         $connector = FormConnector::find('email')->forForm(Form::make('contact'));

@@ -89,7 +89,8 @@ class SubmitForm extends StatamicSubmitForm
     /**
      * Validates the input_file_upload fields, and the fields whose rules refer to them, with
      * Statamic's field validator and the uploaded files. Rules are parsed as usual and rules
-     * referring to other fields see the whole submission.
+     * referring to other fields see the whole submission, including all uploaded files and
+     * the files a resumed submission keeps.
      *
      * @param  array<int, string>  $dependentHandles
      * @return array<string, array<int, string>>
@@ -109,10 +110,26 @@ class SubmitForm extends StatamicSubmitForm
             return [];
         }
 
+        // As Statamic validates: with the files of its own upload fields on the current page.
+        $statamicFiles = $this->fields()
+            ->filter(fn (Field $field, string $handle): bool => $this->isStatamicUploadField($field) && isset($files[$handle]))
+            ->map(fn (Field $field, string $handle): array => Arr::wrap($files[$handle]));
+
         $validator = $this->form->blueprint()->fields()
-            ->addValues(array_merge($this->withoutFiles($data), $values->all()))
+            ->addValues(array_merge($this->withoutFiles($data), $statamicFiles->all(), $values->all()))
             ->validator()
             ->validator();
+
+        // The files the submission keeps, of fields sent without new files and of fields on
+        // other pages. They are added to the validated data directly, because
+        // InputFileUpload::preProcessValidatable() drops stored paths of multi-file fields.
+        // setData() resets the rules, so it comes before setRules().
+        $kept = $this->uploadFields(currentPage: false)
+            ->except($values->keys()->all())
+            ->map(fn (Field $field, string $handle): mixed => $this->submission?->get($handle))
+            ->filter(fn (mixed $value): bool => filled($value));
+
+        $validator->setData(array_merge($validator->getData(), $kept->all()));
 
         $validator->setRules(
             collect($validator->getRulesWithoutPlaceholders())
@@ -141,6 +158,9 @@ class SubmitForm extends StatamicSubmitForm
      * handle (required_if:type,cv) also counts; the field is then validated again, with
      * the same result.
      *
+     * Statamic's own upload fields are left out: Statamic adds rules to them that reject
+     * file paths not uploaded to the submission, which validating them again would lose.
+     *
      * @param  array<int, string>  $handles
      * @return Collection<string, Field>
      */
@@ -151,7 +171,7 @@ class SubmitForm extends StatamicSubmitForm
         }
 
         return $this->fields()
-            ->reject(fn (Field $field): bool => $this->isUploadField($field))
+            ->reject(fn (Field $field): bool => $this->isUploadField($field) || $this->isStatamicUploadField($field))
             ->filter(fn (Field $field): bool => collect($field->rules())
                 ->flatten()
                 ->filter(fn (mixed $rule): bool => is_string($rule) && str_contains($rule, ':'))
@@ -173,6 +193,12 @@ class SubmitForm extends StatamicSubmitForm
     private function isUploadField(Field $field): bool
     {
         return $field->fieldtype() instanceof InputFileUpload;
+    }
+
+    // The fieldtypes Statamic's SubmitForm passes files to.
+    private function isStatamicUploadField(Field $field): bool
+    {
+        return in_array($field->fieldtype()->handle(), ['assets', 'files', 'form_upload'], true);
     }
 
     /**
