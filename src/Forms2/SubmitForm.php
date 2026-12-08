@@ -11,7 +11,6 @@ use Statamic\Fields\Field;
 use Statamic\Forms\SubmissionResult;
 use Statamic\Forms\SubmitForm as StatamicSubmitForm;
 use Statamic\Support\Arr;
-use Statamic\Support\Str;
 use Teamnovu\Formbuilder\Fieldtypes\InputFileUpload;
 use Teamnovu\Formbuilder\Support\PendingUploads;
 
@@ -26,6 +25,8 @@ use Teamnovu\Formbuilder\Support\PendingUploads;
  */
 class SubmitForm extends StatamicSubmitForm
 {
+    private const UPLOAD_PLACEHOLDER = 'uploaded';
+
     public function submit(array $data, array $files = []): SubmissionResult
     {
         $pending = app(PendingUploads::class);
@@ -64,22 +65,22 @@ class SubmitForm extends StatamicSubmitForm
         $errors = [];
 
         try {
-            parent::validate($data, $files, $only);
+            // Statamic validates without the files of input_file_upload fields. Rules of other
+            // fields that refer to them (required_without:cv) see placeholders instead.
+            parent::validate(array_merge($data, $this->uploadPlaceholders($files)), $files, $only);
         } catch (ValidationException $e) {
             $errors = $e->errors();
         }
 
-        // Statamic validates without the files of input_file_upload fields. Its results for
-        // those fields, and for fields whose rules refer to them (required_without:cv),
-        // are replaced by uploadErrors(), which validates with the files.
+        // Its results for the input_file_upload fields themselves are replaced by
+        // uploadErrors(), which validates them with their files.
         $uploadHandles = $this->uploadFields(currentPage: false)->keys()->all();
-        $dependentHandles = $this->fieldsReferringTo($uploadHandles)->keys()->all();
 
         $errors = collect($errors)
-            ->reject(fn (array $messages, int|string $attribute): bool => $this->belongsToField((string) $attribute, [...$uploadHandles, ...$dependentHandles]))
+            ->reject(fn (array $messages, int|string $attribute): bool => $this->belongsToField((string) $attribute, $uploadHandles))
             ->all();
 
-        $errors = array_merge($errors, $this->uploadErrors($data, $files, $only, $dependentHandles));
+        $errors = array_merge($errors, $this->uploadErrors($data, $files, $only));
 
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
@@ -87,15 +88,13 @@ class SubmitForm extends StatamicSubmitForm
     }
 
     /**
-     * Validates the input_file_upload fields, and the fields whose rules refer to them, with
-     * Statamic's field validator and the uploaded files. Rules are parsed as usual and rules
-     * referring to other fields see the whole submission, including all uploaded files and
-     * the files a resumed submission keeps.
+     * Validates the input_file_upload fields of the current page with Statamic's field
+     * validator and their files. Rules are parsed as usual, and rules referring to other
+     * fields see the same data as in Statamic's validation.
      *
-     * @param  array<int, string>  $dependentHandles
      * @return array<string, array<int, string>>
      */
-    private function uploadErrors(array $data, array $files, ?array $only, array $dependentHandles): array
+    private function uploadErrors(array $data, array $files, ?array $only): array
     {
         $values = $this->uploadFields()
             // A resumed partial submission keeps its files when a page is sent again without new ones.
@@ -104,9 +103,7 @@ class SubmitForm extends StatamicSubmitForm
             ->reject(fn (Field $field, string $handle): bool => request()->isPrecognitive() && ! $this->hasFiles($handle, $files))
             ->map(fn (Field $field, string $handle): mixed => $this->uploadedFiles($handle, $files) ?? Arr::get($data, $handle));
 
-        $handles = [...$values->keys()->all(), ...$dependentHandles];
-
-        if ($handles === []) {
+        if ($values->isEmpty()) {
             return [];
         }
 
@@ -116,24 +113,13 @@ class SubmitForm extends StatamicSubmitForm
             ->map(fn (Field $field, string $handle): array => Arr::wrap($files[$handle]));
 
         $validator = $this->form->blueprint()->fields()
-            ->addValues(array_merge($this->withoutFiles($data), $statamicFiles->all(), $values->all()))
+            ->addValues(array_merge($this->withoutFiles($data), $statamicFiles->all(), $this->uploadPlaceholders($files), $values->all()))
             ->validator()
             ->validator();
 
-        // The files the submission keeps, of fields sent without new files and of fields on
-        // other pages. They are added to the validated data directly, because
-        // InputFileUpload::preProcessValidatable() drops stored paths of multi-file fields.
-        // setData() resets the rules, so it comes before setRules().
-        $kept = $this->uploadFields(currentPage: false)
-            ->except($values->keys()->all())
-            ->map(fn (Field $field, string $handle): mixed => $this->submission?->get($handle))
-            ->filter(fn (mixed $value): bool => filled($value));
-
-        $validator->setData(array_merge($validator->getData(), $kept->all()));
-
         $validator->setRules(
             collect($validator->getRulesWithoutPlaceholders())
-                ->filter(fn (array $rules, string $attribute): bool => $this->belongsToField($attribute, $handles))
+                ->filter(fn (array $rules, string $attribute): bool => $this->belongsToField($attribute, $values->keys()->all()))
                 ->when($only, fn (Collection $rules) => $rules->filter(fn (array $rules, string $attribute): bool => $this->matchesAny($attribute, $only)))
                 ->all()
         );
@@ -142,40 +128,36 @@ class SubmitForm extends StatamicSubmitForm
     }
 
     /**
-     * The input_file_upload fields of the current page, including fields of a site's
-     * own subclass of it, keyed by handle.
+     * The value of every input_file_upload field for rules of other fields, keyed by handle:
+     * a placeholder if the field has files, uploaded now or kept by a resumed submission,
+     * otherwise null, as nothing else the request sends for the field is stored.
+     *
+     * Validation can't see the files themselves: Statamic removes uploaded files from the
+     * data it validates, and InputFileUpload::preProcessValidatable() drops stored paths
+     * of multi-file fields.
+     *
+     * @return array<string, string|null>
+     */
+    private function uploadPlaceholders(array $files): array
+    {
+        $currentPage = $this->uploadFields()->keys();
+
+        return $this->uploadFields(currentPage: false)
+            ->map(fn (Field $field, string $handle): ?string => ($currentPage->contains($handle) && $this->hasFiles($handle, $files)) || filled($this->submission?->get($handle))
+                ? self::UPLOAD_PLACEHOLDER
+                : null)
+            ->all();
+    }
+
+    /**
+     * The input_file_upload fields of the current page, or of all pages, including fields
+     * of a site's own subclass of it, keyed by handle.
      *
      * @return Collection<string, Field>
      */
     private function uploadFields(bool $currentPage = true): Collection
     {
         return $this->fields($currentPage)->filter(fn (Field $field): bool => $this->isUploadField($field));
-    }
-
-    /**
-     * The other fields of the current page whose rules refer to one of the fields, such as
-     * required_without:cv, keyed by handle. A rule parameter that only happens to equal a
-     * handle (required_if:type,cv) also counts; the field is then validated again, with
-     * the same result.
-     *
-     * Statamic's own upload fields are left out: Statamic adds rules to them that reject
-     * file paths not uploaded to the submission, which validating them again would lose.
-     *
-     * @param  array<int, string>  $handles
-     * @return Collection<string, Field>
-     */
-    private function fieldsReferringTo(array $handles): Collection
-    {
-        if ($handles === []) {
-            return collect();
-        }
-
-        return $this->fields()
-            ->reject(fn (Field $field): bool => $this->isUploadField($field) || $this->isStatamicUploadField($field))
-            ->filter(fn (Field $field): bool => collect($field->rules())
-                ->flatten()
-                ->filter(fn (mixed $rule): bool => is_string($rule) && str_contains($rule, ':'))
-                ->contains(fn (string $rule): bool => array_intersect(explode(',', Str::after($rule, ':')), $handles) !== []));
     }
 
     /**

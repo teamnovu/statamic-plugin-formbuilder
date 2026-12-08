@@ -13,7 +13,8 @@ use Statamic\Facades\AssetContainer;
  * here, and InputFileUpload::process() picks them up. It also records which files were
  * stored, so they can be removed again when the submission is rejected.
  *
- * Bound as a scoped singleton. Before 6.44 nothing is set and process() works as before.
+ * Bound as a scoped singleton. Before 6.44 nothing is set, and process() stores the files
+ * in the submitted data.
  */
 class PendingUploads
 {

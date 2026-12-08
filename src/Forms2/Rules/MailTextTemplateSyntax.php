@@ -20,8 +20,11 @@ use Statamic\Support\Str;
  * Statamic lets a value through when it equals the stored one. The editor submits Bard
  * documents, and converting them back to HTML doesn't reproduce hand-written HTML
  * exactly (<br/> becomes <br>, attributes are reordered, ...). So instead of whole
- * values, this rule compares the template tags: every {{ ... }} and {env:...} in the
- * submitted text must already be part of the stored text.
+ * values, this rule compares the template tags: the {{ ... }} and {env:...} tags of a
+ * submitted text must be those of a stored text, in the same order, or there must be
+ * none. The text around them may change, but tags can't be added, removed or moved.
+ * Removing a tag such as {{ noparse }} or {{ if }} would evaluate tags that the stored
+ * text outputs as text or skips.
  */
 class MailTextTemplateSyntax implements DataAwareRule, ValidationRule
 {
@@ -50,10 +53,10 @@ class MailTextTemplateSyntax implements DataAwareRule, ValidationRule
 
         [$index, $key] = explode('.', $attribute, 2);
 
-        $allowedTags = $this->tags($this->storedValues(Arr::get($this->data, "{$index}.id"), $key));
+        $storedTags = array_map($this->tags(...), $this->storedValues(Arr::get($this->data, "{$index}.id"), $key));
 
         foreach ($this->strings($this->toStoredValue($value)) as $text) {
-            if (! $this->onlyUsesTags($text, $allowedTags)) {
+            if (! $this->usesStoredTags($text, $storedTags)) {
                 $fail('statamic::validation.email_connection_template_syntax')->translate();
 
                 return;
@@ -62,42 +65,35 @@ class MailTextTemplateSyntax implements DataAwareRule, ValidationRule
     }
 
     /**
-     * @param  array<int, string>  $allowedTags
+     * @param  array<int, array<int, string>>  $storedTags  The tags of each stored text.
      */
-    private function onlyUsesTags(string $text, array $allowedTags): bool
+    private function usesStoredTags(string $text, array $storedTags): bool
     {
-        // Mentions turn into template tags when an email is sent, as in Statamic's rule.
-        $text = Mentions::replace($text, []);
+        $tags = $this->tags($text);
 
-        preg_match_all(self::TAG, $text, $matches);
-
-        // The editor writes quotes in text as &quot;. Both spellings render the same, so
-        // an unchanged {{ if name == "Ada" }} must still match the stored tag.
-        $decode = static fn (string $tag): string => html_entity_decode($tag, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-
-        if (array_diff(array_map($decode, $matches[0]), array_map($decode, $allowedTags)) !== []) {
+        // A text without tags can't evaluate anything; one of a stored text, e.g. of another
+        // site, evaluates as there.
+        if ($tags !== [] && ! in_array($tags, $storedTags, true)) {
             return false;
         }
 
         // Unclosed or split tags remain after removing the complete ones.
-        return ! Str::contains(preg_replace(self::TAG, '', $text), ['{{', '{env:']);
+        return ! Str::contains(preg_replace(self::TAG, '', Mentions::replace($text, [])), ['{{', '{env:']);
     }
 
     /**
-     * @param  array<int, string>  $values
+     * The template tags of a text, in order.
+     *
      * @return array<int, string>
      */
-    private function tags(array $values): array
+    private function tags(string $text): array
     {
-        return collect($values)
-            ->flatMap(function (string $value): array {
-                preg_match_all(self::TAG, Mentions::replace($value, []), $matches);
+        // Mentions turn into template tags when an email is sent, as in Statamic's rule.
+        preg_match_all(self::TAG, Mentions::replace($text, []), $matches);
 
-                return $matches[0];
-            })
-            ->unique()
-            ->values()
-            ->all();
+        // The editor writes quotes in text as &quot;. Both spellings render the same, so
+        // an unchanged {{ if name == "Ada" }} must still match the stored tag.
+        return array_map(static fn (string $tag): string => html_entity_decode($tag, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $matches[0]);
     }
 
     /**

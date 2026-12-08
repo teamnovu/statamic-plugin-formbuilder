@@ -143,21 +143,31 @@ class EmailConnectorTest extends TestCase
         $this->assertTrue($validate([['handle' => $site, 'value' => $this->bard('{{ if name == "Bob" }}Hello Bob{{ /if }}')]])->fails());
     }
 
-    public function test_untrusted_users_cannot_activate_escaped_template_tags(): void
+    public function test_untrusted_users_cannot_evaluate_template_tags_the_stored_text_does_not(): void
     {
         $site = Site::default()->handle();
-        $stored = [['handle' => $site, 'value' => '<p>Write @{{ name }} to insert the name.</p>']];
+        $stored = [['handle' => $site, 'value' => '<p>Write @{{ name }}. {{ noparse }}{{ notes }}{{ /noparse }} {{ if internal }}{{ notes }}{{ /if }}</p>']];
         tap(Form::make('contact')->connections(['email' => [['id' => 'abc12345', 'to' => 'a@example.test', 'mail_text' => $stored]]]))->save();
 
         $this->actingAs(User::make()->id('editor')->email('editor@example.test'));
 
         $connector = FormConnector::find('email')->forForm(Form::find('contact'));
         $submitted = $connector->blueprint()->field('mail_text')->setValue($stored)->preProcess()->value();
-        $validate = fn (array $mailText) => Validator::make([['id' => 'abc12345', 'to' => ['a@example.test'], 'mail_text' => $mailText]], $connector->rules());
+        $validate = fn (string $text) => Validator::make([['id' => 'abc12345', 'to' => ['a@example.test'], 'mail_text' => [['handle' => $site, 'value' => $this->bard($text)]]]], $connector->rules());
 
-        $this->assertFalse($validate($submitted)->fails());
-        // Without the @, the tag is no longer output as text but evaluated.
-        $this->assertTrue($validate([['handle' => $site, 'value' => $this->bard('Write {{ name }} to insert the name.')]])->fails());
+        $this->assertFalse(Validator::make([['id' => 'abc12345', 'to' => ['a@example.test'], 'mail_text' => $submitted]], $connector->rules())->fails());
+        $this->assertFalse($validate('Please write @{{ name }}! {{ noparse }}{{ notes }}{{ /noparse }} Notes: {{ if internal }}{{ notes }}{{ /if }}')->fails());
+        $this->assertFalse($validate('No template tags')->fails());
+
+        // Each of these evaluates {{ name }} or {{ notes }} where the stored text doesn't.
+        foreach ([
+            'Write {{ name }}. {{ noparse }}{{ notes }}{{ /noparse }} {{ if internal }}{{ notes }}{{ /if }}',
+            'Write @{{ name }}. {{ notes }} {{ if internal }}{{ notes }}{{ /if }}',
+            'Write @{{ name }}. {{ noparse }}{{ notes }}{{ /noparse }} {{ notes }}',
+            'Write @{{ name }}. {{ noparse }}{{ /noparse }}{{ notes }} {{ if internal }}{{ notes }}{{ /if }}',
+        ] as $text) {
+            $this->assertTrue($validate($text)->fails(), $text);
+        }
     }
 
     public function test_only_formbuilder_email_views_may_be_namespaced(): void

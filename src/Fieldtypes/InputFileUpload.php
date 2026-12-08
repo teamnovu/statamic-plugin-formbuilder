@@ -138,9 +138,10 @@ class InputFileUpload extends Fieldtype
         }
 
         // From Statamic 6.44 on, the honeypot is checked after fields are processed.
-        // Don't store files of submissions that are going to be rejected as spam.
+        // Don't store files of submissions that are going to be rejected as spam; one
+        // kept as spam keeps the files it already had, as above.
         if ($pendingUploads->honeypotFilled()) {
-            return $this->defaultValue();
+            return $pendingUploads->previous($handle) ?? $this->defaultValue();
         }
 
         $container = AssetContainerFacade::find($this->config('container', 'assets'));

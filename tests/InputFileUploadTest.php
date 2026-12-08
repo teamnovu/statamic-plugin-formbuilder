@@ -211,6 +211,24 @@ class InputFileUploadTest extends TestCase
         $this->submit(['cv_link' => 'https://example.com/cv'], 'cv_or_link')->assertOk();
     }
 
+    public function test_rules_of_statamic_upload_fields_see_the_uploaded_files(): void
+    {
+        $this->requiresForms2();
+
+        $this->defineForm('cv_or_document', [
+            'cv' => ['type' => 'input_file_upload', 'display' => 'CV'],
+            'document' => ['type' => 'form_upload', 'display' => 'Document', 'validate' => ['required_without:cv']],
+            'letter' => ['type' => 'form_upload', 'display' => 'Letter', 'validate' => ['required_with:cv']],
+        ]);
+
+        // Statamic accepts forms with its own upload fields only as multipart requests.
+        $this->withHeader('Content-Type', 'multipart/form-data');
+
+        $this->assertValidationErrors($this->submit([], 'cv_or_document'), ['document']);
+        $this->assertValidationErrors($this->submit(['cv' => $this->pdf('cv.pdf')], 'cv_or_document'), ['letter']);
+        $this->submit(['cv' => $this->pdf('cv.pdf'), 'letter' => [$this->pdf('letter.pdf')]], 'cv_or_document')->assertOk();
+    }
+
     public function test_statamic_upload_fields_referring_to_upload_fields_still_reject_foreign_paths(): void
     {
         $this->requiresForms2();
