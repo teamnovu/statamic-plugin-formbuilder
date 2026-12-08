@@ -69,7 +69,9 @@ field config, upload values) are the same on both.
   the email is saved again.
 - **Template tags**: As with Statamic's own email settings, only users with the
   "configure forms" permission may add `{{ … }}` or `{env:…}` tags to
-  **E-Mail Text**. Other editors can change the text around existing tags.
+  **E-Mail Text**. Other editors can change the text around existing tags. The
+  subject and the addresses follow Statamic's own rule: other editors can't
+  change a value that contains tags.
 - **Preview**: Statamic's preview button shows the email for the site of the
   latest submission, or of a sample submission.
 - **Templates**: `formbuilder::emails/...` stays a valid template, although
@@ -90,7 +92,8 @@ together with the other field errors. On 6.44 also:
   container.
 
 Since 1.5, on all Statamic versions, a required upload also fails when the field
-is missing from the request, and multi-file uploads only accept uploaded files.
+is missing from the request, and values that aren't uploaded files (such as a
+path sent as text) are not stored.
 Live validation (Laravel Precognition) skips uploads, because it doesn't send
 files.
 
