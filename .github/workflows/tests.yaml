@@ -12,8 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 6.43 is the last release before Forms 2; ^6.44 is the latest with Forms 2.
-        statamic: ['6.43.*', '^6.44']
+        # 6.35 covers older 6.x releases still in use; 6.43 is the last release
+        # before Forms 2; ^6.44 is the latest with Forms 2.
+        statamic: ['6.35.*', '6.43.*', '^6.44']
 
     name: Statamic ${{ matrix.statamic }}
 

@@ -193,7 +193,9 @@ send a template without markdown, save it under another path, such as
 `emails/contact`. For other HTML templates, the send job turns on markdown while
 `default_email_markdown` is enabled (the default), unless it is turned off for
 the email in the CP. Set `default_email_markdown` to `false` to restore
-Statamic's view-only rendering for those templates.
+Statamic's view-only rendering for those templates. Before Statamic 6.44,
+Statamic doesn't save a turned-off Markdown toggle, so the toggle can't turn
+markdown off while `default_email_markdown` is enabled; set it to `false` there.
 
 The bundled email views can be selected with:
 
