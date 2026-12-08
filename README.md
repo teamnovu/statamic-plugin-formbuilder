@@ -186,12 +186,14 @@ need to change `config/statamic/forms.php`. Set `use_localized_email_job` to
 `false` only if you need a different custom email job.
 
 Formbuilder email views (`user-submission`, `submission`) use Laravel's
-`mail::message` component, so they are always rendered with Statamic's markdown
-email pipeline, whatever the Markdown toggle says. For other HTML templates, the
-send job turns on markdown while `default_email_markdown` is enabled (the
-default), unless it is turned off for the email in the CP. Set
-`default_email_markdown` to `false` to restore Statamic's view-only rendering
-for those templates.
+`mail::message` component, so the addon's email job always renders them with
+Statamic's markdown email pipeline, whatever the Markdown toggle says. This
+includes copies published to `resources/views/vendor/formbuilder/emails`; to
+send a template without markdown, save it under another path, such as
+`emails/contact`. For other HTML templates, the send job turns on markdown while
+`default_email_markdown` is enabled (the default), unless it is turned off for
+the email in the CP. Set `default_email_markdown` to `false` to restore
+Statamic's view-only rendering for those templates.
 
 The bundled email views can be selected with:
 
@@ -267,8 +269,8 @@ email:
     html: vendor/formbuilder/emails/user-submission
 ```
 
-The bundled templates are always rendered with markdown, so the Markdown toggle
-has no effect on them.
+The bundled templates and their published copies are always rendered with
+markdown, so the Markdown toggle has no effect on them.
 
 ## Development
 
