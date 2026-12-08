@@ -234,18 +234,11 @@ class SubmitForm extends StatamicSubmitForm
         return $files[$handle] ?? app(PendingUploads::class)->files($handle);
     }
 
+    // Only files InputFileUpload::process() stores count: the value itself or its items, not nested ones.
     private function hasFiles(string $handle, array $files): bool
     {
-        return $this->containsFiles($this->uploadedFiles($handle, $files));
-    }
-
-    private function containsFiles(mixed $value): bool
-    {
-        if ($value instanceof UploadedFile) {
-            return true;
-        }
-
-        return is_array($value) && collect($value)->contains(fn ($item) => $this->containsFiles($item));
+        return collect(Arr::wrap($this->uploadedFiles($handle, $files)))
+            ->contains(fn (mixed $item): bool => $item instanceof UploadedFile);
     }
 
     // Same as Statamic's SubmitForm::withoutFiles(), which is private.

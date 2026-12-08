@@ -211,6 +211,18 @@ class InputFileUploadTest extends TestCase
         $this->submit(['cv_link' => 'https://example.com/cv'], 'cv_or_link')->assertOk();
     }
 
+    public function test_rules_of_other_fields_count_only_files_that_are_stored(): void
+    {
+        $this->defineForm('cv_or_link', [
+            'cv' => ['type' => 'input_file_upload', 'display' => 'CV', 'max_files' => 2],
+            'cv_link' => ['type' => 'input_text', 'display' => 'CV link', 'validate' => ['required_without:cv']],
+        ]);
+
+        // The fieldtype stores only files directly in its value, so a nested one isn't a CV.
+        $this->assertValidationErrors($this->submit(['cv' => ['nested' => [$this->pdf('cv.pdf')]]], 'cv_or_link'), ['cv_link']);
+        $this->assertSame([], Storage::disk('assets')->allFiles('applications'));
+    }
+
     public function test_rules_of_statamic_upload_fields_see_the_uploaded_files(): void
     {
         $this->requiresForms2();
