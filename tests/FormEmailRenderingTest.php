@@ -9,6 +9,7 @@ use Statamic\Facades\Form;
 use Statamic\Facades\Site;
 use Statamic\Forms\Email;
 use Statamic\Forms\Submission;
+use Teamnovu\Formbuilder\Jobs\SendFormEmail;
 
 class FormEmailRenderingTest extends TestCase
 {
@@ -79,6 +80,27 @@ class FormEmailRenderingTest extends TestCase
                 $this->assertStringContainsString('Terms: accepted Newsletter: '.($newsletter ? 'subscribed' : 'not subscribed'), $body);
             }
         }
+    }
+
+    public function test_formbuilder_templates_are_sent_when_markdown_is_turned_off(): void
+    {
+        $blueprint = Blueprint::makeFromFields(['name' => ['type' => 'input_text']]);
+        Blueprint::partialMock()->shouldReceive('find')->with('forms.email_rendering_test')->andReturn($blueprint);
+
+        $form = Form::make('email_rendering_test')->title('Email rendering test');
+        $submission = (new Submission)->form($form)->data(['name' => 'Ada']);
+
+        (new SendFormEmail($submission, Site::default(), [
+            'to' => 'validation@example.test',
+            'html' => 'formbuilder::emails/user-submission',
+            'mail_text' => '<p>Danke {{ name }}</p>',
+            'markdown' => false,
+        ]))->handle();
+
+        $message = app('mail.manager')->mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
+
+        $this->assertStringContainsString('Danke Ada', $message->getHtmlBody());
+        $this->assertStringNotContainsString('](', $message->getHtmlBody());
     }
 
     private function sendEmail(array $fields, array $data, array $config = []): array
