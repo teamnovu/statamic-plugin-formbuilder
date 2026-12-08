@@ -67,15 +67,20 @@ const envelope = computed(() => [
     { label: proxy.__('Attachments'), value: preview.value?.attachments && proxy.__('statamic::messages.email_connection_preview_attachments') },
 ].filter((row) => row.value))
 
+// Responses for an email that is no longer previewed are dropped.
+let latestRequest = 0
+
 const load = (email) => {
+    const request = ++latestRequest
+
     preview.value = null
     error.value = null
     loading.value = true
 
     proxy.$axios.post(props.url, email)
-        .then((response) => preview.value = response.data)
-        .catch((e) => error.value = e.response?.data?.message ?? proxy.__('Something went wrong'))
-        .finally(() => loading.value = false)
+        .then((response) => request === latestRequest && (preview.value = response.data))
+        .catch((e) => request === latestRequest && (error.value = e.response?.data?.message ?? proxy.__('Something went wrong')))
+        .finally(() => request === latestRequest && (loading.value = false))
 }
 
 const close = () => emit('update:modelValue', null)

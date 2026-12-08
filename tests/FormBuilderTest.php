@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Storage;
 use Statamic\Facades\Form;
 use Statamic\Facades\Site;
 use Statamic\Facades\User;
+use Statamic\Forms\Fields\FormFieldtype;
+use Statamic\Forms\Fieldtypes\Fallback;
 use Teamnovu\Formbuilder\Tests\Fixtures\SiteRadioButtons;
 
 class FormBuilderTest extends TestCase
@@ -94,6 +96,22 @@ class FormBuilderTest extends TestCase
     {
         $this->assertFalse(FormFieldtypeRepository::find('input_text')->configFields()->has('max_files'));
         $this->assertTrue(FormFieldtypeRepository::find('input_file_upload')->configFields()->has('max_files'));
+    }
+
+    public function test_config_fields_added_to_statamics_fallback_fieldtype_reach_formbuilder_fieldtypes(): void
+    {
+        Fallback::appendConfigField('formbuilder_test_extra', ['type' => 'text']);
+
+        try {
+            $fieldtype = FormFieldtypeRepository::find('input_text');
+
+            $this->assertTrue($fieldtype->configFields()->has('formbuilder_test_extra'));
+            $this->assertSame('fallback', $fieldtype->handle());
+        } finally {
+            \Closure::bind(static function (): void {
+                unset(self::$extraConfigFields[Fallback::class]['formbuilder_test_extra']);
+            }, null, FormFieldtype::class)();
+        }
     }
 
     private function inlineField(string $handle, string $fieldtype, array $config): array

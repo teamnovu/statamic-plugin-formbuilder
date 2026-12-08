@@ -22,6 +22,15 @@ use Statamic\Forms\Fieldtypes\Fallback;
  */
 class WrappedFieldtype extends Fallback
 {
+    // Statamic reports the handle of the wrapping fieldtype, e.g. in the form summary.
+    protected static $handle = 'fallback';
+
+    public function extraConfigFieldItems(): array
+    {
+        // Config fields added with Fallback::appendConfigField() are keyed by Fallback.
+        return array_merge(parent::extraConfigFieldItems(), self::$extraConfigFields[Fallback::class] ?? []);
+    }
+
     public function configFieldItems(): array
     {
         if (! $this->wrappedFieldtype) {
