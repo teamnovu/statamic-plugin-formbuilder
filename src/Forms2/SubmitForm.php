@@ -5,14 +5,15 @@ namespace Teamnovu\Formbuilder\Forms2;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
+use Statamic\Exceptions\SilentFormFailureException;
 use Statamic\Facades\Site;
 use Statamic\Fields\Field;
 use Statamic\Forms\SubmissionResult;
 use Statamic\Forms\SubmitForm as StatamicSubmitForm;
 use Statamic\Support\Arr;
+use Statamic\Support\Str;
 use Teamnovu\Formbuilder\Fieldtypes\InputFileUpload;
 use Teamnovu\Formbuilder\Support\PendingUploads;
-use Throwable;
 
 /**
  * Statamic 6.44+ only. Statamic's SubmitForm passes uploaded files only to its own
@@ -46,7 +47,10 @@ class SubmitForm extends StatamicSubmitForm
             $pending->deleteReplacedFiles();
 
             return $result;
-        } catch (Throwable $e) {
+        } catch (ValidationException|SilentFormFailureException $e) {
+            // Statamic rejects submissions with these, before saving them, and removes its
+            // own uploads then too. Other exceptions may come after the submission was
+            // saved, e.g. from a SubmissionSaved listener, so its files are kept.
             $this->discardStoredUploads($pending);
 
             throw $e;
@@ -65,15 +69,17 @@ class SubmitForm extends StatamicSubmitForm
             $errors = $e->errors();
         }
 
-        // Statamic validates input_file_upload fields without their files, so its
-        // result for them is replaced by uploadErrors().
+        // Statamic validates without the files of input_file_upload fields. Its results for
+        // those fields, and for fields whose rules refer to them (required_without:cv),
+        // are replaced by uploadErrors(), which validates with the files.
         $uploadHandles = $this->uploadFields(currentPage: false)->keys()->all();
+        $dependentHandles = $this->fieldsReferringTo($uploadHandles)->keys()->all();
 
         $errors = collect($errors)
-            ->reject(fn (array $messages, int|string $attribute): bool => $this->belongsToField((string) $attribute, $uploadHandles))
+            ->reject(fn (array $messages, int|string $attribute): bool => $this->belongsToField((string) $attribute, [...$uploadHandles, ...$dependentHandles]))
             ->all();
 
-        $errors = array_merge($errors, $this->uploadErrors($data, $files, $only));
+        $errors = array_merge($errors, $this->uploadErrors($data, $files, $only, $dependentHandles));
 
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
@@ -81,12 +87,14 @@ class SubmitForm extends StatamicSubmitForm
     }
 
     /**
-     * Validates the input_file_upload fields with Statamic's field validator, so rules are
-     * parsed as usual and rules referring to other fields see the whole submission.
+     * Validates the input_file_upload fields, and the fields whose rules refer to them, with
+     * Statamic's field validator and the uploaded files. Rules are parsed as usual and rules
+     * referring to other fields see the whole submission.
      *
+     * @param  array<int, string>  $dependentHandles
      * @return array<string, array<int, string>>
      */
-    private function uploadErrors(array $data, array $files, ?array $only): array
+    private function uploadErrors(array $data, array $files, ?array $only, array $dependentHandles): array
     {
         $values = $this->uploadFields()
             // A resumed partial submission keeps its files when a page is sent again without new ones.
@@ -95,11 +103,11 @@ class SubmitForm extends StatamicSubmitForm
             ->reject(fn (Field $field, string $handle): bool => request()->isPrecognitive() && ! $this->hasFiles($handle, $files))
             ->map(fn (Field $field, string $handle): mixed => $this->uploadedFiles($handle, $files) ?? Arr::get($data, $handle));
 
-        if ($values->isEmpty()) {
+        $handles = [...$values->keys()->all(), ...$dependentHandles];
+
+        if ($handles === []) {
             return [];
         }
-
-        $handles = $values->keys()->all();
 
         $validator = $this->form->blueprint()->fields()
             ->addValues(array_merge($this->withoutFiles($data), $values->all()))
@@ -124,13 +132,47 @@ class SubmitForm extends StatamicSubmitForm
      */
     private function uploadFields(bool $currentPage = true): Collection
     {
+        return $this->fields($currentPage)->filter(fn (Field $field): bool => $this->isUploadField($field));
+    }
+
+    /**
+     * The other fields of the current page whose rules refer to one of the fields, such as
+     * required_without:cv, keyed by handle. A rule parameter that only happens to equal a
+     * handle (required_if:type,cv) also counts; the field is then validated again, with
+     * the same result.
+     *
+     * @param  array<int, string>  $handles
+     * @return Collection<string, Field>
+     */
+    private function fieldsReferringTo(array $handles): Collection
+    {
+        if ($handles === []) {
+            return collect();
+        }
+
+        return $this->fields()
+            ->reject(fn (Field $field): bool => $this->isUploadField($field))
+            ->filter(fn (Field $field): bool => collect($field->rules())
+                ->flatten()
+                ->filter(fn (mixed $rule): bool => is_string($rule) && str_contains($rule, ':'))
+                ->contains(fn (string $rule): bool => array_intersect(explode(',', Str::after($rule, ':')), $handles) !== []));
+    }
+
+    /**
+     * @return Collection<string, Field>
+     */
+    private function fields(bool $currentPage = true): Collection
+    {
         $blueprint = $this->form->blueprint();
 
-        $fields = $currentPage && $this->page
+        return $currentPage && $this->page
             ? collect($blueprint->tabs()->get($this->page)?->fields()->all() ?? [])
             : $blueprint->fields()->all();
+    }
 
-        return $fields->filter(fn (Field $field): bool => $field->fieldtype() instanceof InputFileUpload);
+    private function isUploadField(Field $field): bool
+    {
+        return $field->fieldtype() instanceof InputFileUpload;
     }
 
     /**

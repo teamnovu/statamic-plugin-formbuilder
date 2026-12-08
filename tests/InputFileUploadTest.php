@@ -7,7 +7,9 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use RuntimeException;
 use Statamic\Events\FormSubmitted;
+use Statamic\Events\SubmissionFinalized;
 use Statamic\Facades\AssetContainer;
 use Statamic\Facades\Blueprint;
 use Statamic\Facades\Form;
@@ -194,6 +196,21 @@ class InputFileUploadTest extends TestCase
         $this->assertSame('applications/cv.pdf', $this->submitted['cv']);
     }
 
+    public function test_rules_of_other_fields_see_the_uploaded_files(): void
+    {
+        $this->defineForm('cv_or_link', [
+            'cv' => ['type' => 'input_file_upload', 'display' => 'CV'],
+            'cv_link' => ['type' => 'input_text', 'display' => 'CV link', 'validate' => ['required_without:cv']],
+            'cover_letter' => ['type' => 'input_text', 'display' => 'Cover letter', 'validate' => ['required_with:cv']],
+        ]);
+
+        $this->assertValidationErrors($this->submit([], 'cv_or_link'), ['cv_link']);
+        $this->assertValidationErrors($this->submit(['cv' => $this->pdf('cv.pdf')], 'cv_or_link'), ['cover_letter']);
+
+        $this->submit(['cv' => $this->pdf('cv.pdf'), 'cover_letter' => 'Hello'], 'cv_or_link')->assertOk();
+        $this->submit(['cv_link' => 'https://example.com/cv'], 'cv_or_link')->assertOk();
+    }
+
     public function test_class_based_validation_rules_are_applied(): void
     {
         $this->defineForm('virus_check', [
@@ -264,6 +281,23 @@ class InputFileUploadTest extends TestCase
         $this->submit(['name' => 'Ada', 'cv' => $this->pdf('cv.pdf')])->assertOk();
 
         $this->assertSame([], Storage::disk('assets')->allFiles('applications'));
+    }
+
+    public function test_files_stay_when_an_exception_is_thrown_after_the_submission_was_saved(): void
+    {
+        $this->requiresForms2();
+
+        Event::listen(SubmissionFinalized::class, fn () => throw new RuntimeException('CRM is down'));
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->submit(['name' => 'Ada', 'cv' => $this->pdf('cv.pdf')]);
+            $this->fail('The listener should have thrown.');
+        } catch (RuntimeException $e) {
+            $this->assertSame('CRM is down', $e->getMessage());
+        }
+
+        Storage::disk('assets')->assertExists('applications/cv.pdf');
     }
 
     public function test_files_of_submissions_kept_as_spam_are_removed_and_forgotten(): void

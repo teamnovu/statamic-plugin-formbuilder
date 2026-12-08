@@ -69,7 +69,11 @@ class MailTextTemplateSyntax implements DataAwareRule, ValidationRule
 
         preg_match_all(self::TAG, $text, $matches);
 
-        if (array_diff($matches[0], $allowedTags) !== []) {
+        // The editor writes quotes in text as &quot;. Both spellings render the same, so
+        // an unchanged {{ if name == "Ada" }} must still match the stored tag.
+        $decode = static fn (string $tag): string => html_entity_decode($tag, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        if (array_diff(array_map($decode, $matches[0]), array_map($decode, $allowedTags)) !== []) {
             return false;
         }
 

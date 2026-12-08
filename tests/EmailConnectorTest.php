@@ -2,12 +2,14 @@
 
 namespace Teamnovu\Formbuilder\Tests;
 
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Statamic\Facades\Blueprint;
 use Statamic\Facades\Form;
 use Statamic\Facades\FormConnector;
 use Statamic\Facades\Site;
+use Statamic\Facades\Stache;
 use Statamic\Facades\User;
 use Teamnovu\Formbuilder\Jobs\SendFormEmail;
 
@@ -124,6 +126,23 @@ class EmailConnectorTest extends TestCase
         }
     }
 
+    public function test_untrusted_users_can_save_mail_text_with_quoted_template_tags(): void
+    {
+        $site = Site::default()->handle();
+        $stored = [['handle' => $site, 'value' => '<p>{{ if name == "Ada" }}Hello Ada{{ /if }}</p>']];
+        tap(Form::make('contact')->connections(['email' => [['id' => 'abc12345', 'to' => 'a@example.test', 'mail_text' => $stored]]]))->save();
+
+        $this->actingAs(User::make()->id('editor')->email('editor@example.test'));
+
+        $connector = FormConnector::find('email')->forForm(Form::find('contact'));
+        // Converting the editor's document back to HTML writes the quotes as &quot;.
+        $submitted = $connector->blueprint()->field('mail_text')->setValue($stored)->preProcess()->value();
+        $validate = fn (array $mailText) => Validator::make([['id' => 'abc12345', 'to' => ['a@example.test'], 'mail_text' => $mailText]], $connector->rules());
+
+        $this->assertFalse($validate($submitted)->fails());
+        $this->assertTrue($validate([['handle' => $site, 'value' => $this->bard('{{ if name == "Bob" }}Hello Bob{{ /if }}')]])->fails());
+    }
+
     public function test_only_formbuilder_email_views_may_be_namespaced(): void
     {
         $connector = FormConnector::find('email')->forForm(Form::make('contact'));
@@ -154,6 +173,35 @@ class EmailConnectorTest extends TestCase
         $this->assertSame('Betreff Vorschau', $response->json('subject'));
         $this->assertSame('html', $response->json('format'));
         $this->assertStringContainsString('Vorschau Text', $response->json('body'));
+    }
+
+    public function test_the_preview_uses_the_language_of_the_latest_submission(): void
+    {
+        config(['statamic.editions.pro' => true, 'statamic.system.multisite' => true]);
+        Site::setSites([
+            'en' => ['name' => 'English', 'url' => '/', 'locale' => 'en_US'],
+            'fr' => ['name' => 'French', 'url' => '/fr/', 'locale' => 'fr_FR'],
+        ]);
+        $submissions = storage_path('framework/testing/formbuilder-preview-'.uniqid());
+        Stache::store('form-submissions')->directory($submissions);
+
+        $form = tap(Form::make('contact'))->save();
+        // The submission's site is stored as _site, which the addon sets to the submitted site.
+        $form->makeSubmission()->site('fr')->data(['name' => 'Ada', 'email' => 'ada@example.test'])->save();
+
+        $this->actingAs(User::make()->id('admin')->email('admin@example.test')->makeSuper());
+
+        $response = $this->postJson(cp_route('forms.connect.email.preview', 'contact'), [
+            'to' => ['a@example.test'],
+            'subject' => [['handle' => 'en', 'value' => 'Hello'], ['handle' => 'fr', 'value' => 'Bonjour']],
+            'html' => 'formbuilder::emails/user-submission',
+        ]);
+
+        File::deleteDirectory($submissions);
+
+        $response->assertOk();
+        $this->assertFalse($response->json('sample'));
+        $this->assertSame('Bonjour', $response->json('subject'));
     }
 
     public function test_the_send_job_resolves_connection_configs(): void
