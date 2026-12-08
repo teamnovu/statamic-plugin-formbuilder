@@ -144,7 +144,7 @@ class InputFileUploadTest extends TestCase
         $this->assertSame([], Storage::disk('assets')->allFiles('applications'));
     }
 
-    public function test_multi_file_uploads_only_accept_uploaded_files(): void
+    public function test_values_that_are_not_uploads_are_not_stored(): void
     {
         $response = $this->submit([
             'name' => 'Ada',
@@ -152,7 +152,8 @@ class InputFileUploadTest extends TestCase
             'attachments' => ['private/contracts/nda.pdf'],
         ]);
 
-        $this->assertValidationErrors($response, ['attachments']);
+        $response->assertOk();
+        $this->assertEmpty($this->submitted['attachments']);
     }
 
     public function test_class_based_validation_rules_are_applied(): void
