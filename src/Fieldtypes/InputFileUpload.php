@@ -111,6 +111,11 @@ class InputFileUpload extends Fieldtype
             return null;
         }
 
+        // process() stores only uploaded files, so only they count for required and max_files.
+        if ($this->isMultiple() && is_array($value)) {
+            return array_values(array_filter($value, static fn ($file): bool => $file instanceof UploadedFile));
+        }
+
         return $value;
     }
 

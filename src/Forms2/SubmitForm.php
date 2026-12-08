@@ -10,6 +10,7 @@ use Statamic\Fields\Field;
 use Statamic\Forms\SubmissionResult;
 use Statamic\Forms\SubmitForm as StatamicSubmitForm;
 use Statamic\Support\Arr;
+use Teamnovu\Formbuilder\Fieldtypes\InputFileUpload;
 use Teamnovu\Formbuilder\Support\PendingUploads;
 use Throwable;
 
@@ -116,7 +117,8 @@ class SubmitForm extends StatamicSubmitForm
     }
 
     /**
-     * The input_file_upload fields of the current page, keyed by handle.
+     * The input_file_upload fields of the current page, including fields of a site's
+     * own subclass of it, keyed by handle.
      *
      * @return Collection<string, Field>
      */
@@ -128,7 +130,7 @@ class SubmitForm extends StatamicSubmitForm
             ? collect($blueprint->tabs()->get($this->page)?->fields()->all() ?? [])
             : $blueprint->fields()->all();
 
-        return $fields->filter(fn (Field $field): bool => $field->type() === 'input_file_upload');
+        return $fields->filter(fn (Field $field): bool => $field->fieldtype() instanceof InputFileUpload);
     }
 
     /**

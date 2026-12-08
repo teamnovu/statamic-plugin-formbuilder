@@ -12,6 +12,7 @@ use Statamic\Facades\AssetContainer;
 use Statamic\Facades\Blueprint;
 use Statamic\Facades\Form;
 use Statamic\Facades\Stache;
+use Teamnovu\Formbuilder\Tests\Fixtures\SiteFileUpload;
 
 // Runs on Statamic before and after 6.44: uploads must behave the same on both.
 class InputFileUploadTest extends TestCase
@@ -154,6 +155,43 @@ class InputFileUploadTest extends TestCase
 
         $response->assertOk();
         $this->assertEmpty($this->submitted['attachments']);
+    }
+
+    public function test_a_required_multi_file_upload_with_only_values_that_are_not_files_fails_validation(): void
+    {
+        $this->defineForm('documents', [
+            'attachments' => ['type' => 'input_file_upload', 'display' => 'Attachments', 'max_files' => 2, 'validate' => ['required']],
+        ]);
+
+        $response = $this->submit(['attachments' => ['private/contracts/nda.pdf']], 'documents');
+
+        $this->assertValidationErrors($response, ['attachments']);
+    }
+
+    public function test_values_that_are_not_files_dont_count_towards_max_files(): void
+    {
+        $response = $this->submit([
+            'name' => 'Ada',
+            'cv' => $this->pdf('cv.pdf'),
+            'attachments' => ['private/one.pdf', 'private/two.pdf', $this->pdf('three.pdf')],
+        ]);
+
+        $response->assertOk();
+        $this->assertSame(['applications/three.pdf'], $this->submitted['attachments']);
+    }
+
+    public function test_fieldtypes_derived_from_the_upload_fieldtype_store_their_files(): void
+    {
+        SiteFileUpload::register();
+        $this->defineForm('site_upload', [
+            'cv' => ['type' => 'site_file_upload', 'display' => 'CV', 'validate' => ['required']],
+        ]);
+
+        $this->assertValidationErrors($this->submit([], 'site_upload'), ['cv']);
+
+        $this->submit(['cv' => $this->pdf('cv.pdf')], 'site_upload')->assertOk();
+        Storage::disk('assets')->assertExists('applications/cv.pdf');
+        $this->assertSame('applications/cv.pdf', $this->submitted['cv']);
     }
 
     public function test_class_based_validation_rules_are_applied(): void

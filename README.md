@@ -92,8 +92,10 @@ together with the other field errors. On 6.44 also:
   container.
 
 Since 1.5, on all Statamic versions, a required upload also fails when the field
-is missing from the request, and values that aren't uploaded files (such as a
-path sent as text) are not stored.
+is missing from the request. A single-file field rejects a value that isn't an
+uploaded file (such as a path sent as text). A multi-file field ignores such
+values: they don't count towards `required` or `max_files`, and they are not
+stored.
 Live validation (Laravel Precognition) skips uploads, because it doesn't send
 files.
 
