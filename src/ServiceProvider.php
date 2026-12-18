@@ -16,6 +16,8 @@ use Teamnovu\Formbuilder\GraphQL\TypeRegistrar;
 use Teamnovu\Formbuilder\Http\Controllers\CP\FormEmailPreviewController;
 use Teamnovu\Formbuilder\Http\Controllers\CP\FormsController;
 use Teamnovu\Formbuilder\Jobs\SendFormEmail;
+use Teamnovu\Formbuilder\Support\Forms2;
+use Teamnovu\Formbuilder\Support\PendingUploads;
 
 class ServiceProvider extends AddonServiceProvider
 {
@@ -41,8 +43,27 @@ class ServiceProvider extends AddonServiceProvider
 
         $this->app->bind(StatamicTypeRegistrar::class, TypeRegistrar::class);
 
+        $this->app->scoped(PendingUploads::class);
+
+        if (Forms2::enabled()) {
+            $this->registerForms2();
+
+            return;
+        }
+
         if (config('formbuilder.extend_email_configuration')) {
             $this->app->bind(StatamicFormsController::class, FormsController::class);
+        }
+    }
+
+    // Statamic 6.44+ (Forms 2): emails are connections and submissions run through SubmitForm.
+    private function registerForms2(): void
+    {
+        $this->app->bind(\Statamic\Forms\SubmitForm::class, \Teamnovu\Formbuilder\Forms2\SubmitForm::class);
+        $this->app->bind(\Statamic\Forms\Fields\FormFieldtypeRepository::class, \Teamnovu\Formbuilder\Forms2\FormFieldtypeRepository::class);
+
+        if (config('formbuilder.extend_email_configuration')) {
+            $this->app->bind(\Statamic\Forms\Connectors\Email::class, \Teamnovu\Formbuilder\Forms2\EmailConnector::class);
         }
     }
 
@@ -63,7 +84,7 @@ class ServiceProvider extends AddonServiceProvider
             $this->captureSubmissionSite();
         }
 
-        if (config('formbuilder.extend_email_configuration')) {
+        if (config('formbuilder.extend_email_configuration') && ! Forms2::enabled()) {
             $this->registerEmailPreviewRoute();
         }
     }
@@ -113,6 +134,7 @@ class ServiceProvider extends AddonServiceProvider
         });
     }
 
+    // Statamic before 6.44 only. From 6.44 on, EmailConnector registers the preview route.
     private function registerEmailPreviewRoute(): void
     {
         Statamic::pushCpRoutes(static function (): void {

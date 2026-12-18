@@ -3,9 +3,12 @@
 namespace Teamnovu\Formbuilder\Http\Controllers\CP;
 
 use Statamic\Http\Controllers\CP\Forms\FormsController as StatamicFormsController;
+use Teamnovu\Formbuilder\Support\EmailConfigFields;
 
 use function Statamic\trans as __;
 
+// Statamic before 6.44 only: extends the email grid of the form configure page.
+// From 6.44 on, emails are connections, see Teamnovu\Formbuilder\Forms2\EmailConnector.
 class FormsController extends StatamicFormsController
 {
     protected function editFormBlueprint($form)
@@ -19,73 +22,14 @@ class FormsController extends StatamicFormsController
                     continue;
                 }
 
-                $field['field']['fields'] = $this->customizeEmailFields(
+                $field['field']['fields'] = EmailConfigFields::legacy(
                     $field['field']['fields'],
-                    $form->handle()
+                    $this->mailPreviewModalHtml($form->handle())
                 );
             }
         }
 
         return $blueprint->setContents($contents);
-    }
-
-    private function customizeEmailFields(array $fields, string $formHandle): array
-    {
-        $customized = [];
-
-        foreach ($fields as $field) {
-            $handle = $field['handle'];
-
-            if ($handle === 'subject') {
-                $field['field']['type'] = 'translatable_input';
-                $field['field']['instructions'] = __('formbuilder::form.email_config.subject_instruction');
-            }
-
-            if ($handle === 'to') {
-                $field['field']['instructions'] = __('formbuilder::form.email_config.to_instruction');
-            }
-
-            if ($handle === 'from') {
-                $field['field']['instructions'] = __('formbuilder::form.email_config.from_instruction');
-            }
-
-            if ($handle === 'reply_to') {
-                $field['field']['instructions'] = __('formbuilder::form.email_config.reply_to_instruction');
-            }
-
-            if ($handle === 'markdown' && config('formbuilder.default_email_markdown', true)) {
-                $field['field']['default'] = true;
-                $field['field']['instructions'] = __('formbuilder::form.email_config.markdown_instruction');
-            }
-
-            if ($handle === 'html') {
-                $customized[] = [
-                    'handle' => 'mail_text',
-                    'field' => [
-                        'type' => 'translatable_bard',
-                        'display' => __('formbuilder::form.email_config.mail_text_display'),
-                        'instructions' => __('formbuilder::form.email_config.mail_text_instruction'),
-                    ],
-                ];
-
-                $field['field']['instructions'] = __('formbuilder::form.email_config.html_instruction');
-            }
-
-            $customized[] = $field;
-        }
-
-        $customized[] = [
-            'handle' => 'mail_preview',
-            'field' => [
-                'type' => 'html',
-                'display' => __('formbuilder::form.email_config.mail_preview_display'),
-                'instructions' => __('formbuilder::form.email_config.mail_preview_instruction'),
-                'sanitize' => false,
-                'html' => $this->mailPreviewModalHtml($formHandle),
-            ],
-        ];
-
-        return $customized;
     }
 
     private function mailPreviewModalHtml(string $formHandle): string

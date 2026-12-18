@@ -29,7 +29,7 @@ return [
         'reply_to_instruction' => 'Reply-to address(es), comma-separated. RFC format: Display Name &lt;email@example.com&gt; or email@example.com alone.',
         'subject_instruction' => 'Email subject line. Use Antlers placeholders with double braces, e.g. {{ vorname }}.',
         'html_instruction' => 'Blade template for this email. Choose vendor/formbuilder/emails/user-submission (confirmation to the submitter; uses E-Mail Text above) or vendor/formbuilder/emails/submission (notification to staff; lists all fields).',
-        'markdown_instruction' => 'Enabled by default for formbuilder templates. Leave on unless you use a plain Blade view without mail::message.',
+        'markdown_instruction' => 'Formbuilder templates are always rendered with Markdown. For your own templates, turn it off only if the Blade view doesn\'t use mail::message.',
         'mail_preview_display' => 'Preview',
         'mail_preview_instruction' => 'Only saved values will be displayed in the preview.',
         'mail_preview_button' => 'Email Preview',

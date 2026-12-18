@@ -10,10 +10,14 @@ import DisplayTextField from './components/fieldtypes/DisplayTextField.vue';
 
 import TranslatableInput from './components/fieldtypes/TranslatableInput.vue';
 import TranslatableBard from './components/fieldtypes/TranslatableBard.vue';
+import EmailConnector from './components/forms2/EmailConnector.vue';
 
 Statamic.booting(() => {
     Statamic.$components.register('translatable_input-fieldtype', TranslatableInput);
     Statamic.$components.register('translatable_bard-fieldtype', TranslatableBard);
+
+    // Statamic 6.44+ (Forms 2): rendered by Teamnovu\Formbuilder\Forms2\EmailConnector.
+    Statamic.$components.register('formbuilder-email-connector', EmailConnector);
 });
 
 

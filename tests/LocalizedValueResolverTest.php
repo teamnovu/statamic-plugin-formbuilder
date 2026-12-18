@@ -2,6 +2,7 @@
 
 namespace Teamnovu\Formbuilder\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Statamic\Facades\Antlers;
 use Teamnovu\Formbuilder\Support\LocalizedValueResolver;
@@ -65,7 +66,7 @@ class LocalizedValueResolverTest extends TestCase
 
         $prepared = app(LocalizedValueResolver::class)->prepareForSending([
             'to' => 'hello@example.com',
-            'html' => 'formbuilder::emails/user-submission',
+            'html' => 'emails/contact',
             'markdown' => false,
         ], 'en');
 
@@ -91,10 +92,34 @@ class LocalizedValueResolverTest extends TestCase
 
         $prepared = app(LocalizedValueResolver::class)->prepareForSending([
             'to' => 'hello@example.com',
-            'html' => 'formbuilder::emails/user-submission',
+            'html' => 'emails/contact',
         ], 'en');
 
         $this->assertArrayNotHasKey('markdown', $prepared);
+    }
+
+    #[Test]
+    #[DataProvider('formbuilderTemplates')]
+    public function it_always_renders_formbuilder_templates_with_markdown(string $template): void
+    {
+        config(['formbuilder.default_email_markdown' => false]);
+
+        $prepared = app(LocalizedValueResolver::class)->prepareForSending([
+            'to' => 'hello@example.com',
+            'html' => $template,
+            'markdown' => false,
+        ], 'en');
+
+        $this->assertTrue($prepared['markdown']);
+    }
+
+    public static function formbuilderTemplates(): array
+    {
+        return [
+            'namespaced' => ['formbuilder::emails/user-submission'],
+            'namespaced with dots' => ['formbuilder::emails.submission'],
+            'published' => ['vendor/formbuilder/emails/user-submission'],
+        ];
     }
 
     #[Test]
