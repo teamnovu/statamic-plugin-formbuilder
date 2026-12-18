@@ -31,6 +31,10 @@ jobs:
           coverage: none
 
       - name: Install composer dependencies
+        # Composer refuses Statamic versions with security advisories. The tests install older
+        # versions on purpose, to check that the addon still works on them.
+        env:
+          COMPOSER_NO_BLOCKING: 1
         run: composer update --with="statamic/cms:${{ matrix.statamic }}" --with-all-dependencies --prefer-dist --no-interaction --no-progress
 
       - name: Run tests
